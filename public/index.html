@@ -19,8 +19,145 @@
         <div class="text-right text-sm text-slate-400">
           <div>Router: <span class="font-mono text-slate-200" x-text="config.llamaBaseUrl || 'loading...'"></span></div>
           <div>Last refresh: <span x-text="lastRefreshText"></span></div>
+          <div class="mt-2">
+            <button class="cursor-pointer rounded bg-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-600 disabled:cursor-not-allowed" @click="refreshAll()" :disabled="isRefreshing">
+              Refresh now
+            </button>
+          </div>
         </div>
       </header>
+
+      <section class="mb-6">
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <button
+            class="flex w-full cursor-pointer items-center justify-between text-left"
+            @click="showDownloader = !showDownloader"
+            :aria-expanded="showDownloader ? 'true' : 'false'"
+          >
+            <div class="flex items-center gap-3">
+              <h2 class="text-lg font-medium">Hugging Face Downloader</h2>
+              <span class="rounded bg-violet-900/30 px-2 py-1 text-xs text-violet-300" x-text="downloadJobs.length"></span>
+            </div>
+            <span class="text-xs uppercase tracking-wide text-slate-400" x-text="showDownloader ? 'Hide' : 'Show'"></span>
+          </button>
+
+          <div class="mt-3" x-show="showDownloader" x-transition>
+            <template x-if="downloadError">
+              <div class="mb-3 rounded border border-rose-700/60 bg-rose-900/30 p-2 text-sm text-rose-200" x-text="downloadError"></div>
+            </template>
+
+            <div class="grid gap-3 md:grid-cols-2">
+              <label class="block">
+                <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">Repo ID</span>
+                <input
+                  type="text"
+                  x-model="hfRepoId"
+                  placeholder="owner/repo"
+                  class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:outline-none"
+                />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">Revision (optional)</span>
+                <input
+                  type="text"
+                  x-model="hfRevision"
+                  placeholder="main"
+                  class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div class="mt-3 grid gap-3 md:grid-cols-3">
+              <label class="block">
+                <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">Download Mode</span>
+                <select
+                  x-model="hfMode"
+                  class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-slate-500 focus:outline-none"
+                >
+                  <option value="folder">Folder (*.gguf)</option>
+                  <option value="file">Single File</option>
+                </select>
+              </label>
+              <label class="block md:col-span-2">
+                <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">Folder Path (required for folder mode)</span>
+                <input
+                  type="text"
+                  x-model="hfFolderPath"
+                  placeholder="e.g. IQ2_KS"
+                  :disabled="hfMode !== 'folder'"
+                  class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-50 focus:border-slate-500 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div class="mt-3 grid gap-3 md:grid-cols-1">
+              <label class="block">
+                <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">File Path (required for single file mode)</span>
+                <input
+                  type="text"
+                  x-model="hfFilePath"
+                  placeholder="e.g. Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+                  :disabled="hfMode !== 'file'"
+                  class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-50 focus:border-slate-500 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div class="mt-4 flex flex-wrap gap-2">
+              <button
+                class="cursor-pointer rounded bg-violet-700 px-3 py-2 text-sm font-medium hover:bg-violet-600 disabled:cursor-not-allowed disabled:opacity-50"
+                @click="startDownload()"
+                :disabled="isStartingDownload"
+              >
+                Start download
+              </button>
+              <button
+                class="cursor-pointer rounded bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600"
+                @click="fetchDownloads()"
+              >
+                Refresh downloads
+              </button>
+            </div>
+
+            <div class="mt-4">
+              <h3 class="mb-2 text-sm font-medium text-slate-300">Recent jobs</h3>
+              <ul class="max-h-72 space-y-2 overflow-y-auto pr-1">
+                <template x-for="job in downloadJobs" :key="job.id">
+                  <li class="rounded border border-slate-800 bg-slate-950/70 p-3">
+                    <div class="mb-1 flex items-start justify-between gap-3">
+                      <p class="font-mono text-sm" x-text="job.repoId"></p>
+                      <span
+                        class="rounded px-2 py-0.5 text-xs font-medium"
+                        :class="{
+                          'bg-slate-700 text-slate-200': job.status === 'queued',
+                          'bg-sky-900/50 text-sky-300': job.status === 'running',
+                          'bg-emerald-900/40 text-emerald-300': job.status === 'done',
+                          'bg-rose-900/50 text-rose-300': job.status === 'failed'
+                        }"
+                        x-text="job.status"
+                      ></span>
+                    </div>
+                    <p class="text-xs text-slate-400">
+                      <span x-text="job.mode === 'file' ? 'Single file' : 'Folder (*.gguf)'"></span>
+                      <span x-show="job.mode === 'file' && job.filePath" x-text="` - ${job.filePath}`"></span>
+                      <span x-show="job.mode === 'folder' && job.folderPath" x-text="` - ${job.folderPath}`"></span>
+                    </p>
+                    <p class="mt-1 text-xs text-slate-400">Include: <span class="font-mono" x-text="job.includePattern"></span></p>
+                    <p class="mt-1 text-xs text-slate-400">Destination: <span class="font-mono" x-text="job.destPath"></span></p>
+                    <p class="mt-1 text-xs text-slate-300" x-text="job.progressText || 'Waiting for update...'"></p>
+                    <template x-if="job.error">
+                      <p class="mt-1 text-xs text-rose-300" x-text="job.error"></p>
+                    </template>
+                  </li>
+                </template>
+                <template x-if="!downloadJobs.length">
+                  <li class="rounded border border-dashed border-slate-700 p-3 text-sm text-slate-400">No download jobs yet</li>
+                </template>
+              </ul>
+            </div>
+          </div>
+        </article>
+      </section>
 
       <section class="mb-6 grid gap-4 md:grid-cols-4">
         <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
@@ -65,14 +202,15 @@
               <li class="flex items-center justify-between rounded border border-slate-800 bg-slate-950/70 p-2">
                 <div>
                   <p class="font-mono text-sm" x-text="model.id"></p>
-                  <p class="text-xs text-slate-400" x-text="model.status || 'loaded'"></p>
+                  <p class="text-xs text-slate-400" x-text="busyModel === model.id && busyAction === 'unloading' ? 'unloading...' : (model.status || 'loaded')"></p>
+                  <p class="text-xs text-slate-500" x-text="`Size: ${formatBytes(model.diskBytes)}`"></p>
                 </div>
                 <button
-                  class="rounded bg-rose-700 px-3 py-1 text-sm font-medium hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  class="cursor-pointer rounded bg-rose-700 px-3 py-1 text-sm font-medium hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
                   :disabled="busyModel === model.id"
                   @click="unloadModel(model.id)"
                 >
-                  Unload
+                  <span x-text="busyModel === model.id && busyAction === 'unloading' ? 'Unloading...' : 'Unload'"></span>
                 </button>
               </li>
             </template>
@@ -101,14 +239,15 @@
               <li class="flex items-center justify-between rounded border border-slate-800 bg-slate-950/70 p-2">
                 <div>
                   <p class="font-mono text-sm" x-text="model.id"></p>
-                  <p class="text-xs text-slate-400" x-text="model.status || 'unloaded'"></p>
+                  <p class="text-xs text-slate-400" x-text="busyModel === model.id && busyAction === 'loading' ? 'loading...' : (model.status || 'unloaded')"></p>
+                  <p class="text-xs text-slate-500" x-text="`Size: ${formatBytes(model.diskBytes)}`"></p>
                 </div>
                 <button
-                  class="rounded bg-emerald-700 px-3 py-1 text-sm font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  class="cursor-pointer rounded bg-emerald-700 px-3 py-1 text-sm font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
                   :disabled="busyModel === model.id"
                   @click="loadModel(model.id)"
                 >
-                  Load
+                  <span x-text="busyModel === model.id && busyAction === 'loading' ? 'Loading...' : 'Load'"></span>
                 </button>
               </li>
             </template>
@@ -119,11 +258,72 @@
         </article>
       </section>
 
-      <div class="flex gap-2">
-        <button class="rounded bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600" @click="refreshAll()" :disabled="isRefreshing">
-          Refresh now
-        </button>
-      </div>
+      <section class="mb-8">
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <h2 class="text-lg font-medium">Live Server Logs</h2>
+            <div class="flex items-center gap-2 text-xs">
+              <span
+                class="rounded px-2 py-1"
+                :class="logsConnected ? 'bg-emerald-900/30 text-emerald-300' : 'bg-slate-800 text-slate-300'"
+                x-text="logsConnected ? 'Connected' : 'Disconnected'"
+              ></span>
+            </div>
+          </div>
+
+          <div class="grid gap-3 md:grid-cols-3">
+            <label class="block md:col-span-2">
+              <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">Systemd Service</span>
+              <input
+                type="text"
+                x-model="logService"
+                placeholder="llama-cpp-router.service"
+                class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:outline-none"
+              />
+            </label>
+            <div class="flex items-end gap-2">
+              <button
+                class="cursor-pointer rounded bg-amber-700 px-3 py-2 text-sm text-slate-100 hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
+                @click="restartRouterService()"
+                :disabled="isRestartingRouter"
+              >
+                <span x-text="isRestartingRouter ? 'Restarting router...' : 'Restart router service'"></span>
+              </button>
+              <button class="cursor-pointer rounded bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600" @click="reconnectLogs()">
+                Reconnect
+              </button>
+              <button class="cursor-pointer rounded bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600" @click="clearLogs()">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <label class="mt-3 inline-flex items-center gap-2 text-xs text-slate-300">
+            <input type="checkbox" x-model="autoScrollLogs" class="rounded border-slate-600 bg-slate-950" />
+            Auto-scroll
+          </label>
+
+          <template x-if="logsError">
+            <div class="mt-3 rounded border border-rose-700/60 bg-rose-900/30 p-2 text-sm text-rose-200" x-text="logsError"></div>
+          </template>
+          <template x-if="serviceActionMessage">
+            <div class="mt-3 rounded border border-slate-700 bg-slate-800/60 p-2 text-xs text-slate-200" x-text="serviceActionMessage"></div>
+          </template>
+
+          <div
+            x-ref="logsContainer"
+            class="mt-3 h-72 overflow-y-auto rounded border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200"
+          >
+            <template x-if="!logLines.length">
+              <p class="text-slate-500">Waiting for log lines...</p>
+            </template>
+            <template x-for="(line, idx) in logLines" :key="idx">
+              <p class="whitespace-pre-wrap break-all" x-text="line"></p>
+            </template>
+          </div>
+        </article>
+      </section>
+
     </main>
 
     <script>
@@ -134,11 +334,31 @@
           config: {},
           error: "",
           busyModel: "",
+          busyAction: "",
           loadedFilter: "",
           unloadedFilter: "",
+          hfRepoId: "",
+          hfMode: "folder",
+          hfFolderPath: "",
+          hfFilePath: "",
+          hfRevision: "",
+          downloadJobs: [],
+          downloadError: "",
+          isStartingDownload: false,
           isRefreshing: false,
+          isRestartingRouter: false,
+          serviceActionMessage: "",
           lastRefreshAt: null,
           intervalId: null,
+          downloadPollId: null,
+          showDownloader: false,
+          logService: "llama-cpp-router.service",
+          logLines: [],
+          logsConnected: false,
+          logsError: "",
+          logsEventSource: null,
+          autoScrollLogs: true,
+          maxLogLines: 500,
           get loadedModels() {
             return this.models.filter((m) => m.status === "loaded");
           },
@@ -159,14 +379,185 @@
             if (!this.lastRefreshAt) return "never";
             return new Date(this.lastRefreshAt).toLocaleTimeString();
           },
+          formatBytes(bytes) {
+            if (typeof bytes !== "number" || Number.isNaN(bytes) || bytes < 0) return "unknown";
+            const units = ["B", "KB", "MB", "GB", "TB"];
+            let value = bytes;
+            let unitIndex = 0;
+            while (value >= 1024 && unitIndex < units.length - 1) {
+              value /= 1024;
+              unitIndex += 1;
+            }
+            const rounded = value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1);
+            return `${rounded} ${units[unitIndex]}`;
+          },
           async init() {
             await this.fetchConfig();
             await this.refreshAll();
+            await this.fetchDownloads();
+            this.updateDownloadPolling();
+            this.startLogsStream();
             this.intervalId = setInterval(() => this.refreshAll(), 5000);
+          },
+          startLogsStream() {
+            if (this.logsEventSource) {
+              this.logsEventSource.close();
+              this.logsEventSource = null;
+            }
+
+            this.logsError = "";
+            this.logsConnected = false;
+            const service = (this.logService || "").trim() || "llama-cpp-router.service";
+            this.logService = service;
+            const source = new EventSource(`/api/logs/stream?service=${encodeURIComponent(service)}`);
+            this.logsEventSource = source;
+
+            source.onopen = () => {
+              this.logsConnected = true;
+            };
+
+            source.onmessage = (event) => {
+              try {
+                const payload = JSON.parse(event.data || "{}");
+                if (!payload.line) return;
+                this.logLines.push(payload.line);
+                if (this.logLines.length > this.maxLogLines) {
+                  this.logLines.splice(0, this.logLines.length - this.maxLogLines);
+                }
+                if (this.autoScrollLogs) {
+                  requestAnimationFrame(() => {
+                    const el = this.$refs.logsContainer;
+                    if (el) {
+                      el.scrollTop = el.scrollHeight;
+                    }
+                  });
+                }
+              } catch {
+                // Ignore malformed lines.
+              }
+            };
+
+            source.addEventListener("error", (event) => {
+              this.logsConnected = false;
+              if (event?.data) {
+                try {
+                  const payload = JSON.parse(event.data);
+                  this.logsError = payload.message || "Log stream error";
+                } catch {
+                  this.logsError = "Log stream error";
+                }
+              }
+            });
+
+            source.addEventListener("end", () => {
+              this.logsConnected = false;
+              this.logsError = "Log stream ended";
+            });
+          },
+          reconnectLogs() {
+            this.startLogsStream();
+          },
+          clearLogs() {
+            this.logLines = [];
+          },
+          hasActiveDownloads() {
+            return this.downloadJobs.some((job) => job.status === "queued" || job.status === "running");
+          },
+          updateDownloadPolling() {
+            const shouldPoll = this.hasActiveDownloads();
+            if (shouldPoll && !this.downloadPollId) {
+              this.downloadPollId = setInterval(() => this.fetchDownloads(), 2500);
+            } else if (!shouldPoll && this.downloadPollId) {
+              clearInterval(this.downloadPollId);
+              this.downloadPollId = null;
+            }
+          },
+          async fetchDownloads() {
+            try {
+              const response = await fetch("/api/hf/downloads");
+              if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.error || "Failed to fetch download jobs");
+              }
+              const data = await response.json();
+              this.downloadJobs = data.jobs || [];
+              this.updateDownloadPolling();
+            } catch (err) {
+              this.downloadError = err.message || String(err);
+            }
+          },
+          async startDownload() {
+            this.downloadError = "";
+            const repoId = this.hfRepoId.trim();
+            const folderPath = this.hfFolderPath.trim();
+            const filePath = this.hfFilePath.trim();
+            const revision = this.hfRevision.trim();
+            if (!repoId) {
+              this.downloadError = "Repo ID is required";
+              return;
+            }
+            if (this.hfMode === "folder" && !folderPath) {
+              this.downloadError = "Folder path is required in folder mode";
+              return;
+            }
+            if (this.hfMode === "file" && !filePath) {
+              this.downloadError = "File path is required in single file mode";
+              return;
+            }
+
+            this.isStartingDownload = true;
+            try {
+              const payload = {
+                repoId,
+                mode: this.hfMode
+              };
+              if (this.hfMode === "folder") {
+                payload.folderPath = folderPath;
+              }
+              if (this.hfMode === "file") {
+                payload.filePath = filePath;
+              }
+              if (revision) {
+                payload.revision = revision;
+              }
+              const response = await fetch("/api/hf/downloads", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+              });
+              if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.details || data.error || "Failed to start download");
+              }
+              await this.fetchDownloads();
+            } catch (err) {
+              this.downloadError = err.message || String(err);
+            } finally {
+              this.isStartingDownload = false;
+            }
           },
           async fetchConfig() {
             const response = await fetch("/api/config");
             this.config = await response.json();
+          },
+          async restartRouterService() {
+            this.isRestartingRouter = true;
+            this.error = "";
+            this.serviceActionMessage = "";
+            try {
+              const response = await fetch("/api/services/restart-router", { method: "POST" });
+              if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.details || data.error || "Failed to restart router service");
+              }
+              this.serviceActionMessage = "Router service restarted";
+              await this.refreshAll();
+              this.reconnectLogs();
+            } catch (err) {
+              this.error = err.message || String(err);
+            } finally {
+              this.isRestartingRouter = false;
+            }
           },
           async refreshAll() {
             this.isRefreshing = true;
@@ -199,6 +590,7 @@
           },
           async loadModel(model) {
             this.busyModel = model;
+            this.busyAction = "loading";
             this.error = "";
             try {
               const response = await fetch("/api/models/load", {
@@ -215,10 +607,12 @@
               this.error = err.message || String(err);
             } finally {
               this.busyModel = "";
+              this.busyAction = "";
             }
           },
           async unloadModel(model) {
             this.busyModel = model;
+            this.busyAction = "unloading";
             this.error = "";
             try {
               const response = await fetch("/api/models/unload", {
@@ -235,6 +629,7 @@
               this.error = err.message || String(err);
             } finally {
               this.busyModel = "";
+              this.busyAction = "";
             }
           }
         };
