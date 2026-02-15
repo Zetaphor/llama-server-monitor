@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Llama Server Monitor</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  </head>
+  <body class="min-h-screen bg-slate-950 text-slate-100">
+    <main class="mx-auto max-w-6xl p-6" x-data="monitorApp()" x-init="init()">
+      <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 class="text-3xl font-semibold tracking-tight">Llama Router Monitor</h1>
+          <p class="mt-1 text-sm text-slate-400">
+            Manage loaded models and view host memory usage.
+          </p>
+        </div>
+        <div class="text-right text-sm text-slate-400">
+          <div>Router: <span class="font-mono text-slate-200" x-text="config.llamaBaseUrl || 'loading...'"></span></div>
+          <div>Last refresh: <span x-text="lastRefreshText"></span></div>
+        </div>
+      </header>
+
+      <section class="mb-6 grid gap-4 md:grid-cols-4">
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs uppercase tracking-wide text-slate-400">Usage</p>
+          <p class="mt-2 text-2xl font-semibold" x-text="memory.usagePercent !== undefined ? `${memory.usagePercent}%` : '--'"></p>
+        </article>
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs uppercase tracking-wide text-slate-400">Used</p>
+          <p class="mt-2 text-2xl font-semibold" x-text="memory.usedGiB !== undefined ? `${memory.usedGiB} GiB` : '--'"></p>
+        </article>
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs uppercase tracking-wide text-slate-400">Available</p>
+          <p class="mt-2 text-2xl font-semibold" x-text="memory.availableGiB !== undefined ? `${memory.availableGiB} GiB` : '--'"></p>
+        </article>
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs uppercase tracking-wide text-slate-400">Total</p>
+          <p class="mt-2 text-2xl font-semibold" x-text="memory.totalGiB !== undefined ? `${memory.totalGiB} GiB` : '--'"></p>
+        </article>
+      </section>
+
+      <template x-if="error">
+        <section class="mb-4 rounded-lg border border-rose-700/60 bg-rose-900/30 p-3 text-sm text-rose-200" x-text="error"></section>
+      </template>
+
+      <section class="mb-8 grid gap-6 md:grid-cols-2">
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="text-lg font-medium">Loaded Models</h2>
+            <span class="rounded bg-emerald-900/30 px-2 py-1 text-xs text-emerald-300" x-text="loadedModels.length"></span>
+          </div>
+          <label class="mb-3 block">
+            <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">Filter</span>
+            <input
+              type="text"
+              x-model="loadedFilter"
+              placeholder="Filter loaded models..."
+              class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:outline-none"
+            />
+          </label>
+          <ul class="max-h-80 space-y-2 overflow-y-auto pr-1">
+            <template x-for="model in filteredLoadedModels" :key="model.id">
+              <li class="flex items-center justify-between rounded border border-slate-800 bg-slate-950/70 p-2">
+                <div>
+                  <p class="font-mono text-sm" x-text="model.id"></p>
+                  <p class="text-xs text-slate-400" x-text="model.status || 'loaded'"></p>
+                </div>
+                <button
+                  class="rounded bg-rose-700 px-3 py-1 text-sm font-medium hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  :disabled="busyModel === model.id"
+                  @click="unloadModel(model.id)"
+                >
+                  Unload
+                </button>
+              </li>
+            </template>
+            <template x-if="!filteredLoadedModels.length">
+              <li class="rounded border border-dashed border-slate-700 p-3 text-sm text-slate-400">No loaded models</li>
+            </template>
+          </ul>
+        </article>
+
+        <article class="rounded-lg border border-slate-800 bg-slate-900 p-4">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="text-lg font-medium">Available / Unloaded</h2>
+            <span class="rounded bg-sky-900/30 px-2 py-1 text-xs text-sky-300" x-text="unloadedModels.length"></span>
+          </div>
+          <label class="mb-3 block">
+            <span class="mb-1 block text-xs uppercase tracking-wide text-slate-400">Filter</span>
+            <input
+              type="text"
+              x-model="unloadedFilter"
+              placeholder="Filter unloaded models..."
+              class="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:outline-none"
+            />
+          </label>
+          <ul class="max-h-80 space-y-2 overflow-y-auto pr-1">
+            <template x-for="model in filteredUnloadedModels" :key="model.id">
+              <li class="flex items-center justify-between rounded border border-slate-800 bg-slate-950/70 p-2">
+                <div>
+                  <p class="font-mono text-sm" x-text="model.id"></p>
+                  <p class="text-xs text-slate-400" x-text="model.status || 'unloaded'"></p>
+                </div>
+                <button
+                  class="rounded bg-emerald-700 px-3 py-1 text-sm font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  :disabled="busyModel === model.id"
+                  @click="loadModel(model.id)"
+                >
+                  Load
+                </button>
+              </li>
+            </template>
+            <template x-if="!filteredUnloadedModels.length">
+              <li class="rounded border border-dashed border-slate-700 p-3 text-sm text-slate-400">No unloaded models</li>
+            </template>
+          </ul>
+        </article>
+      </section>
+
+      <div class="flex gap-2">
+        <button class="rounded bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600" @click="refreshAll()" :disabled="isRefreshing">
+          Refresh now
+        </button>
+      </div>
+    </main>
+
+    <script>
+      function monitorApp() {
+        return {
+          models: [],
+          memory: {},
+          config: {},
+          error: "",
+          busyModel: "",
+          loadedFilter: "",
+          unloadedFilter: "",
+          isRefreshing: false,
+          lastRefreshAt: null,
+          intervalId: null,
+          get loadedModels() {
+            return this.models.filter((m) => m.status === "loaded");
+          },
+          get unloadedModels() {
+            return this.models.filter((m) => m.status !== "loaded");
+          },
+          get filteredLoadedModels() {
+            const query = this.loadedFilter.trim().toLowerCase();
+            if (!query) return this.loadedModels;
+            return this.loadedModels.filter((m) => (m.id || "").toLowerCase().includes(query));
+          },
+          get filteredUnloadedModels() {
+            const query = this.unloadedFilter.trim().toLowerCase();
+            if (!query) return this.unloadedModels;
+            return this.unloadedModels.filter((m) => (m.id || "").toLowerCase().includes(query));
+          },
+          get lastRefreshText() {
+            if (!this.lastRefreshAt) return "never";
+            return new Date(this.lastRefreshAt).toLocaleTimeString();
+          },
+          async init() {
+            await this.fetchConfig();
+            await this.refreshAll();
+            this.intervalId = setInterval(() => this.refreshAll(), 5000);
+          },
+          async fetchConfig() {
+            const response = await fetch("/api/config");
+            this.config = await response.json();
+          },
+          async refreshAll() {
+            this.isRefreshing = true;
+            this.error = "";
+            try {
+              const [modelsResponse, memoryResponse] = await Promise.all([
+                fetch("/api/models"),
+                fetch("/api/memory")
+              ]);
+
+              if (!modelsResponse.ok) {
+                const data = await modelsResponse.json();
+                throw new Error(data.error || "Failed to fetch models");
+              }
+              if (!memoryResponse.ok) {
+                const data = await memoryResponse.json();
+                throw new Error(data.error || "Failed to fetch memory stats");
+              }
+
+              const modelsData = await modelsResponse.json();
+              const memoryData = await memoryResponse.json();
+              this.models = modelsData.models || [];
+              this.memory = memoryData;
+              this.lastRefreshAt = Date.now();
+            } catch (err) {
+              this.error = err.message || String(err);
+            } finally {
+              this.isRefreshing = false;
+            }
+          },
+          async loadModel(model) {
+            this.busyModel = model;
+            this.error = "";
+            try {
+              const response = await fetch("/api/models/load", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ model })
+              });
+              if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.error || "Failed to load model");
+              }
+              await this.refreshAll();
+            } catch (err) {
+              this.error = err.message || String(err);
+            } finally {
+              this.busyModel = "";
+            }
+          },
+          async unloadModel(model) {
+            this.busyModel = model;
+            this.error = "";
+            try {
+              const response = await fetch("/api/models/unload", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ model })
+              });
+              if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.error || "Failed to unload model");
+              }
+              await this.refreshAll();
+            } catch (err) {
+              this.error = err.message || String(err);
+            } finally {
+              this.busyModel = "";
+            }
+          }
+        };
+      }
+    </script>
+  </body>
+</html>

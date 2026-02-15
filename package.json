@@ -1,0 +1,27 @@
+{
+  "name": "llama-server-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Simple web UI for llama-server router model and memory monitoring",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "concurrently \"pnpm:dev:server\" \"pnpm:dev:css\"",
+    "dev:server": "nodemon src/server.js",
+    "dev:css": "postcss src/styles.css -o public/assets/styles.css --watch",
+    "build:css": "postcss src/styles.css -o public/assets/styles.css",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.18",
+    "autoprefixer": "^10.4.24",
+    "concurrently": "^9.2.1",
+    "nodemon": "^3.1.11",
+    "postcss": "^8.5.6",
+    "postcss-cli": "^11.0.1",
+    "tailwindcss": "^4.1.18"
+  }
+}
